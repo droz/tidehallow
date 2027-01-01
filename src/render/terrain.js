@@ -16,7 +16,7 @@ export class Terrain {
     this.target = { cell: new Float32Array(N * N * 4), glow: new Float32Array(N * N * 4) };
     this.cur = { cell: new Float32Array(N * N * 4), glow: new Float32Array(N * N * 4) };
 
-    const geo = new THREE.PlaneGeometry(N, N, N * 4, N * 4).rotateX(-Math.PI / 2).translate(N / 2, 0, N / 2);
+    this.grids = {};
     this.baker = new Baker();
     const disp = 'float hh=hB(position.xz).r; vec3 transformed=vec3(position.x,hh,position.z);';
     const mat = patch(new THREE.MeshStandardMaterial({ roughness: 0.95 }), {
@@ -27,10 +27,11 @@ export class Terrain {
       },
       fHead: `uniform float uTime,uSea,uNight,uReach,uSnow; uniform vec4 uCursor; uniform vec3 uCursorCol,uGrassA,uGrassB,uRock,uSand;
         uniform sampler2D uCell,uGlow; varying vec3 vW; varying vec3 vNw; ${NOISE} ${CLOUD} ${HEIGHT}
+        float bump(vec2 p){ return .5*vn(p)+.25*vn(p*2.03+5.)+.1*vn(p*4.1+9.); }
         float gSnow, gRock; vec3 gN;`,
       fragment: {
         color_fragment: `
-          vec2 p=vW.xz; float lv=vW.y/${LH}; float n=fbm(p*.9), n2=fbm(p*4.3+7.);
+          vec2 p=vW.xz; float lv=vW.y/${LH}; float n=.5, n2=.5; if(uRetro<.5){ n=fbm(p*.9); n2=fbm(p*4.3+7.); }
           float fine=vn(p*19.); vec4 cell=texture2D(uCell,p/${N}.);
           float slope=1.-normalize(vNw).y;
           gRock=smoothstep(.10,.24,slope+(n2-.5)*.14);
@@ -66,13 +67,13 @@ export class Terrain {
           // wet shore and sea floor
           float wet=1.-smoothstep(uSea+.01,uSea+.14,vW.y+(n2-.5)*.05);
           col*=mix(1.,.56,wet);
-          col*=1.-.42*cloudShade(p)*(1.-uNight*.6)*(1.-uRetro);
+          if(uRetro<.5) col*=1.-.42*cloudShade(p)*(1.-uNight*.6);
           diffuseColor.rgb=col;`,
         roughnessmap_fragment: '@@\nroughnessFactor=mix(mix(.96,.8,gRock),.45,max(wet*.8,gSnow*.5));',
         normal_fragment_maps: `@@
-          float eps=.05; float b0=fbm(p*3.), bx=fbm((p+vec2(eps,0))*3.), bz=fbm((p+vec2(0,eps))*3.);
-          gN=normalize(vNw+vec3(b0-bx,0.,b0-bz)/eps*mix(.10,.34,gRock)*(1.-beach*.6));
-          if(uRetro>.5) gN=nR;
+          if(uRetro>.5) gN=nR; else {
+            const float eps=.05; float b0=bump(p*3.), bx=bump((p+vec2(eps,0))*3.), bz=bump((p+vec2(0,eps))*3.);
+            gN=normalize(vNw+vec3(b0-bx,0.,b0-bz)/eps*mix(.10,.34,gRock)*(1.-beach*.6)); }
           normal=normalize((viewMatrix*vec4(gN,0.)).xyz);`,
         emissivemap_fragment: `@@
           vec4 gl=texture2D(uGlow,p/${N}.);
@@ -85,12 +86,15 @@ export class Terrain {
             totalEmissiveRadiance+=uCursorCol*(ring*1.3+fill)*uCursor.w; }`,
       },
     });
-    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh = new THREE.Mesh(this.grid(4), mat);
     this.mesh.receiveShadow = this.mesh.castShadow = true; this.mesh.frustumCulled = false;
     this.mesh.customDepthMaterial = patch(new THREE.MeshDepthMaterial(), { vHead: BAKED, vertex: { begin_vertex: disp } });
     scene.add(this.mesh);
     this.addGrass(scene);
   }
+
+  /** Land mesh with this many segments per cell, built on first use. */
+  grid(k) { return this.grids[k] ||= new THREE.PlaneGeometry(N, N, N * k, N * k).rotateX(-Math.PI / 2).translate(N / 2, 0, N / 2); }
 
   addGrass(scene) {
     const g = new THREE.InstancedBufferGeometry(), pos = [], COUNT = 42000;

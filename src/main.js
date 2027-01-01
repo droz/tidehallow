@@ -123,8 +123,21 @@ function events() {
   }
   game.events.length = 0;
 }
-let last = performance.now(), acc = 0;
+// Full speed while the player is steering or sculpting, half while watching, nothing while paused and still.
+let last = performance.now(), acc = 0, busyT = 0, wakeT = 0;
+const nudge = () => { wakeT = performance.now(); }, busy = () => { busyT = wakeT = performance.now(); };
+for (const t of ['pointermove', 'resize', 'focus', 'click', 'keyup']) addEventListener(t, nudge);
+for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, busy, { passive: true });
+function pace(now) {
+  const edge = ptr.seen && ptr.over && (ptr.x < 12 || ptr.y < 12 || ptr.x > innerWidth - 12 || ptr.y > innerHeight - 12);
+  const fast = ptr.down >= 0 || held.size > 0 || (mode === 'play' && edge) || now - busyT < 900;
+  if (paused && !fast && now - wakeT > 400 && !stage.settling()) return 0;
+  return fast ? 1000 / 60 : 1000 / 30;
+}
 function loop(now) {
+  requestAnimationFrame(loop);
+  const goal = pace(now); if (!goal) { last = now; return; }
+  if (now - last < goal * 0.9) return;
   const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000)); last = now;
   const run = paused ? 0 : mode === 'play' ? speed : 1; acc = Math.min(acc + dt * run, 0.4);
   while (acc >= 0.05) { game.step(0.05); rivals.forEach(r => r.step(0.05)); acc -= 0.05; }
@@ -134,8 +147,7 @@ function loop(now) {
   const land = tool === 'level' || tool === 'shape', v = spot && (land ? vert(spot) : spot);
   stage.cursor(v, { level: 1.45, shape: 0.5, bloom: 5, star: 3.2, whirl: 1.9, gather: 1.2, moon: 1 }[tool], v && (land || tool === 'bloom' ? game.reaches(0, v.x, v.z) : true));
   stage.reach(mode === 'play' && (land || tool === 'bloom') ? 1 : 0);
-  stage.frame(dt, paused ? 0 : dt); if (mode === 'play') hud.update(game, tool, spot, stage.view);
-  requestAnimationFrame(loop);
+  stage.frame(dt, paused ? 0 : dt, goal); if (mode === 'play') hud.update(game, tool, spot, stage.view);
 }
 title(); setView(localStorage.tidehallowView === '2.5d'); requestAnimationFrame(loop);
 if (import.meta.env.DEV) window.tide = { get game() { return game; }, stage, act, load, get rivals() { return rivals; } };
