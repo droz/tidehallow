@@ -26,7 +26,7 @@ export class Terrain {
         begin_vertex: disp + 'vW=transformed;',
       },
       fHead: `uniform float uTime,uSea,uNight,uReach,uSnow; uniform vec4 uCursor; uniform vec3 uCursorCol,uGrassA,uGrassB,uRock,uSand;
-        uniform sampler2D uCell,uGlow; varying vec3 vW; varying vec3 vNw; ${NOISE} ${CLOUD}
+        uniform sampler2D uCell,uGlow; varying vec3 vW; varying vec3 vNw; ${NOISE} ${CLOUD} ${HEIGHT}
         float gSnow, gRock; vec3 gN;`,
       fragment: {
         color_fragment: `
@@ -43,9 +43,18 @@ export class Terrain {
           col=mix(col,sand,beach);
           gSnow=smoothstep(uSnow,uSnow+.9,lv+(n2-.5)*1.4)*(1.-smoothstep(.25,.5,slope));
           col=mix(col,vec3(.93,.96,1.),gSnow);
+          vec3 nR=vec3(0.,1.,0.);
+          if(uRetro>.5){                       // flat-sided tiles in a few plain tones
+            vec3 fc=facet(p); nR=normalize(vec3(-fc.y,1.,-fc.z)); slope=1.-nR.y;
+            vec2 t=floor(p), tq=min(fract(p),1.-fract(p)); float ck=mod(t.x+t.y,2.); beach=step(lv,1.02);
+            gRock=step(.2,slope); gSnow=step(uSnow,lv)*(1.-gRock);
+            col=mix(uGrassA,uGrassB,.12+.38*ck)*(1.-slope*1.2);
+            col=mix(col,uRock*(.8+.15*ck),gRock); col=mix(col,uSand*(.88+.1*ck),beach); col=mix(col,vec3(.92,.96,1.),gSnow);
+            col*=step(.045,min(tq.x,tq.y))*.22+.78; fine=.5; n2=.5;
+          }
           // worked fields, each cell ploughed its own way
           vec2 id=floor(p), q=fract(p); float r=h21(id+3.7);
-          float row=r>.5?q.x:q.y; float stripe=.5+.5*sin(row*6.2831*5.);
+          float row=r>.5?q.x:q.y; float stripe=.5+.5*sin(row*6.2831*mix(5.,3.,uRetro));
           vec2 eb=min(q,1.-q); float plot=smoothstep(.02,.09,min(eb.x,eb.y)+(n2-.5)*.05);
           vec3 cropA=mix(vec3(.30,.19,.09),mix(vec3(.86,.62,.16),vec3(.42,.56,.14),step(.55,fract(r*7.))),.35+.65*stripe);
           vec3 cropB=mix(vec3(.15,.08,.12),mix(vec3(.50,.12,.26),vec3(.33,.20,.42),step(.5,fract(r*7.))),.35+.65*stripe);
@@ -57,12 +66,13 @@ export class Terrain {
           // wet shore and sea floor
           float wet=1.-smoothstep(uSea+.01,uSea+.14,vW.y+(n2-.5)*.05);
           col*=mix(1.,.56,wet);
-          col*=1.-.42*cloudShade(p)*(1.-uNight*.6);
+          col*=1.-.42*cloudShade(p)*(1.-uNight*.6)*(1.-uRetro);
           diffuseColor.rgb=col;`,
         roughnessmap_fragment: '@@\nroughnessFactor=mix(mix(.96,.8,gRock),.45,max(wet*.8,gSnow*.5));',
         normal_fragment_maps: `@@
           float eps=.05; float b0=fbm(p*3.), bx=fbm((p+vec2(eps,0))*3.), bz=fbm((p+vec2(0,eps))*3.);
           gN=normalize(vNw+vec3(b0-bx,0.,b0-bz)/eps*mix(.10,.34,gRock)*(1.-beach*.6));
+          if(uRetro>.5) gN=nR;
           normal=normalize((viewMatrix*vec4(gN,0.)).xyz);`,
         emissivemap_fragment: `@@
           vec4 gl=texture2D(uGlow,p/${N}.);
@@ -70,7 +80,7 @@ export class Terrain {
           totalEmissiveRadiance+=vec3(1.,.3,.06)*smoothstep(.75,1.,cell.b)*pow(n2,2.)*3.;
           if(uReach>0.){ float a=gl.a; float w=fwidth(a)*1.6+.004; float ln=1.-smoothstep(0.,w,abs(a-.5));
             totalEmissiveRadiance+=vec3(1.,.66,.25)*ln*.55*uReach; totalEmissiveRadiance*=1.; col*=1.; }
-          if(uCursor.w>0.){ float d=length(p-uCursor.xy); float rr=uCursor.z;
+          if(uCursor.w>0.){ vec2 cd=abs(p-uCursor.xy); float d=uRetro>.5?max(cd.x,cd.y):length(cd); float rr=uCursor.z;
             float ring=smoothstep(.10,.03,abs(d-rr)); float fill=smoothstep(rr,0.,d)*.16;
             totalEmissiveRadiance+=uCursorCol*(ring*1.3+fill)*uCursor.w; }`,
       },

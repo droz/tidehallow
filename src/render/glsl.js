@@ -4,7 +4,7 @@ import { N, V, LH } from '../sim/world.js';
 // Uniform objects shared by every patched material.
 export const U = {
   uH: { value: null }, uHB: { value: null }, uNz: { value: null }, uCell: { value: null }, uGlow: { value: null },
-  uTime: { value: 0 }, uSea: { value: 0.5 * LH }, uNight: { value: 0 },
+  uRetro: { value: 0 }, uTime: { value: 0 }, uSea: { value: 0.5 * LH }, uNight: { value: 0 },
   uCursor: { value: new THREE.Vector4(0, 0, 0, 0) }, uCursorCol: { value: new THREE.Color() }, uReach: { value: 0 },
   uGrassA: { value: new THREE.Color('#5d8a35') }, uGrassB: { value: new THREE.Color('#9aa846') },
   uRock: { value: new THREE.Color('#7d7268') }, uSand: { value: new THREE.Color('#dcc48e') },
@@ -25,9 +25,18 @@ uniform highp sampler2D uHB;
 vec3 hB(vec2 p){ return textureLod(uHB,clamp(p/${N}.,0.,1.),0.).rgb; }
 `;
 export const HEIGHT = /* glsl */`
-uniform highp sampler2D uH;
+uniform highp sampler2D uH; uniform float uRetro;
 float hT(ivec2 p){ return texelFetch(uH, clamp(p, ivec2(0), ivec2(${N})), 0).r; }
+// Flat-sided surface: height, then slope along x and z.
+vec3 facet(vec2 p){
+  ivec2 i=ivec2(clamp(floor(p),0.,${N-1}.)); vec2 f=clamp(p-vec2(i),0.,1.);
+  float a=hT(i),b=hT(i+ivec2(1,0)),c=hT(i+ivec2(0,1)),d=hT(i+ivec2(1,1)); vec3 r;
+  if(abs(a-d)<=abs(b-c)) r=f.x>f.y?vec3(a+(b-a)*f.x+(d-b)*f.y,b-a,d-b):vec3(a+(d-c)*f.x+(c-a)*f.y,d-c,c-a);
+  else r=f.x+f.y<1.?vec3(a+(b-a)*f.x+(c-a)*f.y,b-a,c-a):vec3(d+(c-d)*(1.-f.x)+(b-d)*(1.-f.y),d-c,d-b);
+  return r*${LH};
+}
 float hAt(vec2 p){
+  if(uRetro>.5) return facet(p).x;
   vec2 c=floor(p), f=p-c, g=1.-f; ivec2 i=ivec2(c);
   vec4 wx=vec4(g.x*g.x*g.x, 4.-6.*f.x*f.x+3.*f.x*f.x*f.x, 1.+3.*f.x+3.*f.x*f.x-3.*f.x*f.x*f.x, f.x*f.x*f.x)/6.;
   vec4 wz=vec4(g.y*g.y*g.y, 4.-6.*f.y*f.y+3.*f.y*f.y*f.y, 1.+3.*f.y+3.*f.y*f.y-3.*f.y*f.y*f.y, f.y*f.y*f.y)/6.;
@@ -52,7 +61,7 @@ export class Baker {
   constructor() {
     this.rt = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }); U.uHB.value = this.rt.texture;
     this.scene = new THREE.Scene(); this.cam = new THREE.Camera();
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { uH: U.uH }, depthTest: false, depthWrite: false,
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { uH: U.uH, uRetro: U.uRetro }, depthTest: false, depthWrite: false,
       vertexShader: 'varying vec2 vU; void main(){ vU=uv; gl_Position=vec4(position.xy,0.,1.); }',
       fragmentShader: `varying vec2 vU; ${HEIGHT} void main(){ vec2 p=vU*${N}.; const float e=.16; gl_FragColor=vec4(hAt(p),(hAt(p-vec2(e,0))-hAt(p+vec2(e,0)))/(2.*e),(hAt(p-vec2(0,e))-hAt(p+vec2(0,e)))/(2.*e),1.); }` }));
     m.frustumCulled = false; this.scene.add(m);

@@ -6,6 +6,7 @@ const I = {
   settle: '<path d="M6 27V15h20v12M3 16 16 5l13 11M13 27v-7h6v7"/>', gather: '<path d="M16 29V12M10 29h12M16 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M6 4q-4 4 0 9M26 4q4 4 0 9"/>', march: '<path d="M8 29V3l17 6-17 7M20 29l6-6m0 6-6-6"/>',
   bloom: '<path d="M16 29V16m0 8q-7 0-8-6 8 0 8 6m0-2q7 0 8-6-8 0-8 6M16 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6M16 10V4m3 7 4-4m-10 4L9 7"/>', whirl: '<path d="M4 6h24M7 11h19M11 16h12M12 21h7M15 26h3"/>',
   colossus: '<path d="M12 4h8v6h-8zM8 12h16v9H8zM8 13l-4 9M24 13l4 9M12 21v8M20 21v8"/>', star: '<path d="M20 17a5 5 0 1 0 0 10 5 5 0 0 0 0-10M16 18 4 4M21 16 14 4M15 23 3 14"/>', moon: '<path d="M20 4a8 8 0 1 0 5 12 8 8 0 0 1-5-12M3 27q3.200-3 6.500 0t6.500 0 6.500 0 6.500 0"/>',
+  iso: '<path d="M16 4 28 10v12l-12 6-12-6V10zM4 10l12 6 12-6M16 16v12"/>',
   sound: '<path d="M4 12v8h6l8 6V6l-8 6zM22 12q3 4 0 8M25 8q6 8 0 16"/>', quiet: '<path d="M4 12v8h6l8 6V6l-8 6zM23 13l6 6m0-6-6 6"/>', pause: '<path d="M11 6v20M21 6v20"/>', play: '<path d="M10 5v22l16-11z"/>',
 };
 const ic = n => `<svg class="ic" viewBox="0 0 32 32" aria-hidden="true">${I[n]}</svg>`;
@@ -33,15 +34,15 @@ export class Hud {
     root.innerHTML = `
       <div id="tide" class="panel hud"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#2c555c" stroke-width="4"/><circle id="arc" cx="32" cy="32" r="29" fill="none" stroke="#ffb648" stroke-width="4" stroke-dasharray="182.200" transform="rotate(-90 32 32)"/><clipPath id="cc"><circle cx="32" cy="32" r="23"/></clipPath><g clip-path="url(#cc)"><rect width="64" height="64" fill="#163840"/><circle cx="32" cy="25" r="9" fill="#efe6d2"/><path id="wave" d="M-10 0q10.500-5 21 0t21 0 21 0 21 0v60h-84z" fill="#4fb5b3"/></g></svg><div><b id="tt"></b><span id="ts"></span></div></div>
       <div id="balance" class="panel hud"><div><span class="you">Lanternkin <b id="py"></b></span><span class="foe"><b id="pf"></b> Thornkin</span></div><i></i></div>
-      <div id="menu" class="panel hud"><button data-act="speed" aria-label="Game speed">1×</button><button data-act="pause" aria-label="Pause">${ic('pause')}</button><button data-act="mute" aria-label="Sound">${ic('sound')}</button></div>
+      <div id="menu" class="panel hud"><button data-act="speed" aria-label="Game speed">1×</button><button data-act="pause" aria-label="Pause">${ic('pause')}</button><button data-act="view" aria-label="2.5D view" title="2.5D view (V)" aria-pressed="false">${ic('iso')}</button><button data-act="mute" aria-label="Sound">${ic('sound')}</button></div>
       <div id="guide" class="panel hud"><b></b><p></p><button data-act="skip">Hide advice</button></div>
       <div id="note" class="hud" role="status"></div><div id="tip" class="panel hud"></div>
       <div id="dock" class="panel hud"><div id="faith"><b></b><span></span></div><hr>${TOOLS.map(t => btn(t)).join('')}<hr>${STANCE.map(t => btn(t)).join('')}<hr>${POW.map(t => btn(t, POWERS[t[0]].cost)).join('')}</div>
       <canvas id="map" class="hud" width="256" height="256" aria-label="Map. Click to move the view."></canvas>
       <div id="pause"><span>Paused</span></div>
       <div id="title"><h1>Tidehallow</h1><p>You are the light the Lanternkin pray to. Shape the island beneath them, keep them above a rising sea, and drive out the Thornkin.</p>
-        <div class="row"><button class="go" data-act="begin"></button><button class="alt" data-act="fresh">Start over</button></div><div class="row" style="margin-top:12px"><button class="alt" data-act="skill0">Calm</button><button class="alt" data-act="skill1">Restless</button><button class="alt" data-act="skill2">Wrathful</button></div>
-        <p class="keys"><b>WASD</b> or screen edges move the view. <b>Q</b> and <b>E</b>, or middle-drag, turn it. <b>Scroll</b> zooms. <b>Space</b> pauses.</p></div>
+        <div class="row"><button class="go" data-act="begin"></button><button class="alt" data-act="fresh">Start over</button></div><div class="row" style="margin-top:12px"><button class="alt" data-act="skill0">Calm</button><button class="alt" data-act="skill1">Restless</button><button class="alt" data-act="skill2">Wrathful</button></div><div class="row" style="margin-top:12px"><button class="alt" data-act="view" aria-pressed="false">2.5D view</button></div>
+        <p class="keys"><b>WASD</b> or screen edges move the view. <b>Q</b> and <b>E</b>, or middle-drag, turn it. <b>Scroll</b> zooms. <b>Space</b> pauses. <b>V</b> switches the 2.5D view.</p></div>
       <div id="end"><h2></h2><p></p><div class="row"><button class="go" data-act="next"></button><button class="alt" data-act="home">Title screen</button></div></div>`;
     this.$ = s => root.querySelector(s); this.root = root;
     root.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { on(b.dataset.act); b.blur(); } });

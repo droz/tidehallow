@@ -15,7 +15,7 @@ button:focus-visible { outline:2px solid var(--lamp); outline-offset:2px; }
 #balance { position:absolute; top:16px; left:50%; translate:-50% 0; width:min(400px,34vw); padding:8px 14px 11px; }
 #balance div { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; } #balance .you { color:var(--lamp); } #balance .foe { color:var(--thorn); }
 #balance i { display:block; height:7px; border-radius:4px; background:var(--thorn); margin-top:5px; overflow:hidden; } #balance i::before { content:''; display:block; height:100%; width:var(--p,50%); background:var(--lamp); box-shadow:2px 0 0 var(--ink); transition:width .5s; }
-#menu { position:absolute; right:16px; top:16px; display:flex; padding:4px; } #menu button { min-width:40px; height:36px; padding:0 9px; border-radius:7px; } #menu button:hover { background:var(--ink2); } #menu svg { width:20px; height:20px; display:block; margin:auto; }
+#menu { position:absolute; right:16px; top:16px; display:flex; padding:4px; } #menu button { min-width:40px; height:36px; padding:0 9px; border-radius:7px; } #menu button:hover { background:var(--ink2); } #menu button[aria-pressed=true] { background:var(--lamp); color:var(--ink); } #menu svg { width:20px; height:20px; display:block; margin:auto; }
 #map { position:absolute; right:16px; bottom:16px; width:168px; height:168px; border-radius:10px; border:4px solid var(--ink); cursor:pointer; background:var(--ink); }
 #dock { position:absolute; left:50%; bottom:16px; translate:-50% 0; display:flex; align-items:stretch; padding:8px; gap:4px; }
 #dock hr { width:1px; border:0; background:var(--line); margin:4px 6px; }
