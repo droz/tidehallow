@@ -7,7 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { U, N, LH } from './glsl.js';
 import { Terrain } from './terrain.js';
 import { makeWater, makeSky, Daylight } from './water.js';
-import { houses, folk, trees, solid, makeColossus } from './models.js';
+import { houses, folk, trees, treesLite, solid, makeColossus } from './models.js';
 import { Particles, makeBeacon, makeBeams, makeWhirl, makeStar } from './fx.js';
 import { surface, facetSurface, ci, clamp } from '../sim/world.js';
 
@@ -21,7 +21,7 @@ const D = new THREE.Object3D(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), H
 // The 2.5D view is a very long lens, so parallel lines stay parallel and picking needs no special case.
 const LENS = 3, ISO = Math.PI / 6, QUARTER = Math.PI / 2, tan = d => Math.tan(d * Math.PI / 360);
 const PALETTE = ['#07121c', '#10243a', '#173b56', '#1f5a74', '#2f7f92', '#55a9ad', '#9ad3c8', '#e9f3e6', '#16271f', '#24432b', '#35602f', '#4d7d36', '#6f9a3f', '#9ab44c', '#c8cc6a',
-  '#2a1a1c', '#4a2d28', '#6e4634', '#956544', '#bd8f5c', '#dfbd80', '#f6e2b0', '#3a3a44', '#5d5c62', '#87837f', '#b4aea3', '#f09a35', '#ffc65a', '#fff0b8', '#2b1733', '#56234a', '#8d2f5a', '#cf4673', '#ff86a6', '#4b3f78', '#7a78b4'].map(h => { const c = new THREE.Color(h).convertLinearToSRGB(); return new THREE.Vector3(c.r, c.g, c.b); });
+  '#2a1a1c', '#4a2d28', '#6e4634', '#956544', '#bd8f5c', '#dfbd80', '#f6e2b0', '#3a3a44', '#5d5c62', '#87837f', '#b4aea3', '#f09a35', '#ffc65a', '#fff0b8', '#2b1733', '#56234a', '#8d2f5a', '#cf4673', '#ff86a6', '#4b3f78', '#7a78b4', '#5c8a78', '#8db39c', '#63407a'].map(h => { const c = new THREE.Color(h).convertLinearToSRGB(); return new THREE.Vector3(c.r, c.g, c.b); });
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class Stage {
@@ -53,13 +53,15 @@ export class Stage {
         float l=dot(c,vec3(.3,.59,.11));
         c=mix(vec3(l),c,1.12); c=mix(c,c*c*(3.-2.*c),.22); c+=mix(vec3(-.006,.004,.014),vec3(.014,.005,-.01),l); vec2 q=vU-.5; c*=1.-dot(q,q)*.5;
         c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5)-.5)/255.; gl_FragColor=vec4(c,1.); }` }));
-    r.shadowMap.autoUpdate = false; this.q = 2; this.ft = 0; this.fn = 0; this.tick = 0;
+    r.shadowMap.autoUpdate = false; this.q = 1; this.gl = r.getContext(); this.timer = this.gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.ft = 0; this.fn = 0; this.tick = 0;
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
     const w = innerWidth || 1, h = innerHeight || 1, base = this.fov = w < h ? 52 : 38;
-    const pr = this.retro ? 1 / Math.max(2, Math.round(h / 400)) : Math.min(devicePixelRatio, [0.7, 1, 1.35, 1.75][this.q]);
-    this.terrain.grass.geometry.instanceCount = [9000, 18000, 30000, 42000][this.q]; const ms = this.retro ? 0 : this.q > 1 ? 4 : this.q ? 2 : 0;
+    const pr = this.retro ? 1 / Math.max(2, Math.round(h / 400)) : Math.min(devicePixelRatio, [0.7, 0.85, 1.25, 1.75][this.q]);
+    const lite = this.retro || this.q < 2;
+    this.terrain.mesh.geometry = this.terrain.grid(this.retro ? 2 : lite ? 3 : 4); this.trees.forEach((t, k) => { t.geometry = (lite ? treesLite : trees)[k]; });
+    this.terrain.grass.geometry.instanceCount = [9000, 18000, 30000, 42000][this.q]; const ms = this.retro ? 0 : [0, 0, 2, 4][this.q];
     for (const t of [this.comp.renderTarget1, this.comp.renderTarget2]) if (t.samples !== ms) { t.samples = ms; t.dispose(); }
     this.r.setPixelRatio(pr); this.r.setSize(w, h); this.comp.setPixelRatio(pr); this.comp.setSize(w, h);
     this.cam.aspect = w / h; this.cam.fov = this.retro ? LENS : base; this.cam.near = 0.5; this.cam.far = 700; this.cam.updateProjectionMatrix(); this.px = h * pr / (2 * tan(this.cam.fov));
@@ -93,12 +95,31 @@ export class Stage {
       const c = (k < 2 ? tint[k].clone() : new THREE.Color(1, 1, 1)).multiplyScalar(0.8 + Math.random() * 0.4); this.trees[k].setColorAt(i, c); }); if (this.trees[k].instanceColor) this.trees[k].instanceColor.needsUpdate = true; });
     this.replant = true;
   }
-  /** Step quality up or down to hold a smooth frame rate. */
-  govern(dt) {
-    if (this.retro || dt > 0.099 || document.hidden) return;
-    this.ft += dt; if (++this.fn < 50) return;
-    const ms = this.ft / this.fn * 1000; this.ft = this.fn = 0; this.ms = ms;
-    if (ms > 26 && this.q > 0) { this.q--; this.cool = 1e9; this.resize(); } else if (ms < 18 && this.q < 3 && !this.cool) { this.q++; this.resize(); }
+  /** Time one frame in eight on the GPU, where the browser allows it. */
+  timed(draw) {
+    const gl = this.gl, x = this.timer;
+    if (this.query && gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) {
+      if (!gl.getParameter(x.GPU_DISJOINT_EXT)) { this.gt = (this.gt || 0) + gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6; this.gn = (this.gn || 0) + 1; }
+      gl.deleteQuery(this.query); this.query = null;
+    }
+    if (!x || this.query || this.tick % 8) return draw();
+    const q = gl.createQuery(); gl.beginQuery(x.TIME_ELAPSED_EXT, q); draw(); gl.endQuery(x.TIME_ELAPSED_EXT); this.query = q;
+  }
+  /** Keep the GPU working well below its limit, so laptops stay cool. Steps up only with plenty to spare. */
+  govern(dt, goal) {
+    if (goal !== this.paced) { this.paced = goal; this.ft = this.fn = 0; }
+    if (dt > 0.099 || document.hidden) return;
+    this.ft += dt; this.fn++;
+    let down, up;
+    if (this.timer) {
+      if (!(this.gn >= 10)) return;
+      this.gpuMs = this.gt / this.gn; this.gt = this.gn = 0; down = this.gpuMs > 11.5; up = this.gpuMs < 3.5;
+    } else {
+      if (this.fn < 50) return;
+      const ms = this.ft / this.fn * 1000; this.ft = this.fn = 0; down = ms > goal * 1.3; up = goal < 17 && ms < 17.5;
+    }
+    if (this.retro) return;
+    if (down && this.q > 0) { this.q--; this.cool = true; this.resize(); } else if (up && this.q < 3 && !this.cool) { this.q++; this.resize(); }
   }
   y(x, z) { return (this.retro ? facetSurface : surface)(this.terrain.rh, x, z); }
 
@@ -147,16 +168,18 @@ export class Stage {
   }
 
   // ---------- frame ----------
-  frame(dt, simDt) {
+  /** True while the picture is still easing towards where it should be. */
+  settling() { const v = this.view, g = this.goal; return this.terrain.moving || ['x', 'z', 'yaw', 'pitch', 'dist'].some(k => Math.abs(v[k] - g[k]) > 0.002); }
+  frame(dt, simDt, goal = 16.7) {
     const g = this.game, t = U.uTime.value += dt; U.uSea.value = g.sea * LH;
     this.light.update(g.time); this.bloom.strength = 0.3 + U.uNight.value * 0.35 + (this.flash = (this.flash || 0) * Math.exp(-dt * 4)) * 0.8;
     this.cellT = (this.cellT || 0) - dt;
     if (this.land !== g.landVersion || this.cellT <= 0) { if (this.land !== g.landVersion) this.replant = true; this.land = g.landVersion; this.terrain.paint(g); this.cellT = 0.5; }
     if (this.terrain.update(g, dt)) this.replant = true;
     this.moveCamera(dt); this.drawTrees(dt); this.drawHouses(dt, t); this.drawFolk(simDt, t); this.drawProps(dt, t);
-    this.govern(dt); if (this.terrain.dirty) { this.terrain.baker.run(this.r); this.terrain.dirty = false; }
+    this.govern(dt, goal); if (this.terrain.dirty) { this.terrain.baker.run(this.r); this.terrain.dirty = false; }
     this.r.shadowMap.needsUpdate = this.tick++ % (this.q > 1 ? 2 : 3) === 0;
-    this.fx.update(dt, this.px); this.comp.render(dt);
+    this.fx.update(dt, this.px); this.timed(() => this.comp.render(dt));
   }
   drawTrees(dt) {
     if (!this.replant) return; let busy = false;
