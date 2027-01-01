@@ -8,6 +8,8 @@ You shape an island for the Lanternkin, keep them above a tide that climbs highe
     npm run build    # static build in dist/
     npm test         # simulation tests
 
+Press **V** in the game, or use the cube button, to switch between the 3D view and a pixelated 2.5D one.
+
 - `src/sim/`: rules, land, tides, powers and the rival AI. No browser code, so it runs in Node.
 - `src/render/`: shaders, procedural models, effects and camera.
 - `src/ui/`, `src/audio.js`: interface and synthesised sound.

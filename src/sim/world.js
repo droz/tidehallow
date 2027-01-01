@@ -121,6 +121,14 @@ export class World {
   avg(x, z) { const h = this.h, i = vi(x, z); return (h[i] + h[i + 1] + h[i + V] + h[i + V + 1]) / 4; }
 }
 
+/** Flat-sided surface for the 2.5D view: two triangles a cell (keep in step with facet in render/glsl.js). */
+export function facetSurface(h, x, z) {
+  const ix = clamp(Math.floor(x), 0, N - 1), iz = clamp(Math.floor(z), 0, N - 1), fx = clamp(x - ix, 0, 1), fz = clamp(z - iz, 0, 1);
+  const a = h[vi(ix, iz)], b = h[vi(ix + 1, iz)], c = h[vi(ix, iz + 1)], d = h[vi(ix + 1, iz + 1)];
+  if (Math.abs(a - d) <= Math.abs(b - c)) return (fx > fz ? a + (b - a) * fx + (d - b) * fz : a + (d - c) * fx + (c - a) * fz) * LH;
+  return (fx + fz < 1 ? a + (b - a) * fx + (c - a) * fz : d + (c - d) * (1 - fx) + (b - d) * (1 - fz)) * LH;
+}
+
 /** Smooth surface shared with the shaders (keep in step with hAt in render/glsl.js). */
 export function surface(h, x, z) {
   const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;

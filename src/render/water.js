@@ -7,7 +7,7 @@ export function makeWater(scene) {
     uniforms: U, transparent: true, depthWrite: false,
     vertexShader: `uniform float uSea; varying vec3 vW; void main(){ vW=vec3(position.x,uSea,position.z); gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`,
     fragmentShader: `
-      uniform float uTime,uSea,uNight; uniform vec3 uSun,uSunCol,uZenith,uHorizon; uniform sampler2D uGlow; varying vec3 vW;
+      uniform float uTime,uSea,uNight,uRetro; uniform vec3 uSun,uSunCol,uZenith,uHorizon; uniform sampler2D uGlow; varying vec3 vW;
       ${NOISE} ${BAKED} ${CLOUD}
       float waves(vec2 p){ float t=uTime; return vn(p*.55+vec2(t*.22,t*.1))*.5+vn(p*1.3-vec2(t*.3,-t*.24))*.28+vn(p*3.1+vec2(-t*.5,t*.45))*.14+vn(p*7.+vec2(t*.8,t*.6))*.06; }
       void main(){
@@ -35,7 +35,17 @@ export function makeWater(scene) {
         col=mix(col,(key*.34+uZenith*.5+.1),foam*.9);
         vec4 gl=texture2D(uGlow,clamp(p/${N}.,0.,1.)); col+=gl.rgb*uNight*.28*(1.-edge)*(.4+w);
         float a=max(1.-exp(-dd*2.6),foam); a=mix(a,1.,edge); a=max(a,fr*.8); a*=smoothstep(-.02,.03,depth+foam*.02);
-        float fog=smoothstep(70.,300.,dist); col=mix(col,uHorizon,fog);
+        if(uRetro>.5){                         // banded sea with drifting dashes and a stepped shore
+          float t=floor(uTime*5.)/5.; vec2 q=floor(p*6.)/6.;
+          float band=floor(clamp(dd/1.5,0.,1.)*3.)/3.;
+          col=mix(vec3(.07,.40,.44),vec3(.015,.12,.24),band)*(key*.34+uZenith*.5+.08);
+          float dash=step(.74,vn(vec2(q.x-q.y,(q.x+q.y)*3.)*.8+vec2(t*.5,0.)))*step(.5,vn(q*.35-t*.06));
+          col+=dash*(uZenith*.35+key*.07);
+          float surf=1.-step(.09+.05*sin(t*1.6+(p.x+p.y)*.8),dd);
+          col=mix(col,key*.32+uZenith*.5+.1,surf*.9); col+=gl.rgb*uNight*.2*(1.-edge);
+          a=max(mix(.72,1.,band),surf)*step(0.,depth);
+        }
+        float fog=(1.-uRetro)*smoothstep(70.,300.,dist); col=mix(col,uHorizon,fog);
         gl_FragColor=vec4(col,a);
       }`,
   });
@@ -88,6 +98,7 @@ export class Daylight {
     this.sun.color.copy(U.uSunCol.value); this.sun.intensity = (A.i + (dusk.i - A.i) * q) * Math.min(1, 0.15 + el * 6);
     this.hemi.intensity = A.h + (dusk.h - A.h) * q;
     U.uNight.value = day ? Math.max(0, s - 0.45) * 0.9 : 1 - s * 0.5;
+    if (U.uRetro.value) { const n = U.uNight.value; this.hemi.intensity *= 1.15 + n * 1.5; this.sun.intensity *= 1 + n * 0.9; }   // the small palette needs brighter nights
     this.sun.position.copy(dir).multiplyScalar(85).add(this.sun.target.position);
     this.scene.fog.color.copy(U.uHorizon.value);
   }

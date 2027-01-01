@@ -44,10 +44,15 @@ function choose(t) { tool = t; }
 const WHY = { faith: 'Not enough faith yet.', reach: 'Too far from your people.', limit: 'The land cannot go any further here.', home: 'A colossus needs a settlement to rise from.' };
 const fail = r => { if (r !== 'ok') { hud.warn(WHY[r]); audio.play({ type: 'no' }); } return r === 'ok'; };
 
+function setView(on) {
+  localStorage.tidehallowView = on ? '2.5d' : '3d'; stage.setRetro(on);
+  for (const b of document.querySelectorAll('[data-act=view]')) b.setAttribute('aria-pressed', on);
+}
 function act(a, d) {
   audio.wake();
   if (a === 'begin' || a === 'next') begin(); else if (a === 'home') title(); else if (a === 'fresh') { store.level = 0; title(); }
   else if (a.startsWith('skill')) { store.skill = +a[5]; refreshTitle(); } else if (a === 'skip') hud.hideAdvice();
+  else if (a === 'view') setView(!stage.retro);
   else if (a === 'mute') { quiet = !quiet; audio.mute(quiet); hud.icon('mute', quiet ? 'quiet' : 'sound', quiet ? 'Turn sound on' : 'Turn sound off'); }
   if (mode !== 'play') return;
   if (a === 'jump') Object.assign(stage.goal, d);
@@ -94,8 +99,9 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); if (mode === 'play')
 const held = new Set();
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) return; const k = e.key.toLowerCase(); held.add(k);
+  if (k === 'v' && !e.repeat) act('view');
   if (mode !== 'play' || e.repeat) return;
-  if (k === ' ') { e.preventDefault(); act('pause'); } else if (k === 'escape') choose('level'); else if (KEYS[k]) act(KEYS[k]);
+  if (k === ' ') { e.preventDefault(); act('pause'); } else if (k === 'escape') choose('level'); else if (stage.retro && (k === 'q' || k === 'e')) stage.turn += k === 'e' ? 1 : -1; else if (KEYS[k]) act(KEYS[k]);
 });
 addEventListener('keyup', e => held.delete(e.key.toLowerCase())); addEventListener('blur', () => { held.clear(); up(); });
 
@@ -131,5 +137,5 @@ function loop(now) {
   stage.frame(dt, paused ? 0 : dt); if (mode === 'play') hud.update(game, tool, spot, stage.view);
   requestAnimationFrame(loop);
 }
-title(); requestAnimationFrame(loop);
+title(); setView(localStorage.tidehallowView === '2.5d'); requestAnimationFrame(loop);
 if (import.meta.env.DEV) window.tide = { get game() { return game; }, stage, act, load, get rivals() { return rivals; } };

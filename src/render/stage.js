@@ -9,7 +9,7 @@ import { Terrain } from './terrain.js';
 import { makeWater, makeSky, Daylight } from './water.js';
 import { houses, folk, trees, solid, makeColossus } from './models.js';
 import { Particles, makeBeacon, makeBeams, makeWhirl, makeStar } from './fx.js';
-import { surface, ci, clamp } from '../sim/world.js';
+import { surface, facetSurface, ci, clamp } from '../sim/world.js';
 
 const BIOMES = [
   { a: '#55843a', b: '#99a845', rock: '#7d7268', sand: '#dcc48e', snow: 6.2, trees: ['#ffffff', '#ffffff'] },
@@ -18,6 +18,10 @@ const BIOMES = [
   { a: '#6c8d2e', b: '#c2bd52', rock: '#a0664a', sand: '#ecc690', snow: 9.5, trees: ['#d8ffb0', '#e8ff9a'] },
 ];
 const D = new THREE.Object3D(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), HOUSES = 220, FOLK = 260, TREES = 1100;
+// The 2.5D view is a very long lens, so parallel lines stay parallel and picking needs no special case.
+const LENS = 3, ISO = Math.PI / 6, QUARTER = Math.PI / 2, tan = d => Math.tan(d * Math.PI / 360);
+const PALETTE = ['#07121c', '#10243a', '#173b56', '#1f5a74', '#2f7f92', '#55a9ad', '#9ad3c8', '#e9f3e6', '#16271f', '#24432b', '#35602f', '#4d7d36', '#6f9a3f', '#9ab44c', '#c8cc6a',
+  '#2a1a1c', '#4a2d28', '#6e4634', '#956544', '#bd8f5c', '#dfbd80', '#f6e2b0', '#3a3a44', '#5d5c62', '#87837f', '#b4aea3', '#f09a35', '#ffc65a', '#fff0b8', '#2b1733', '#56234a', '#8d2f5a', '#cf4673', '#ff86a6', '#4b3f78', '#7a78b4'].map(h => { const c = new THREE.Color(h).convertLinearToSRGB(); return new THREE.Vector3(c.r, c.g, c.b); });
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class Stage {
@@ -39,20 +43,34 @@ export class Stage {
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     this.comp = new EffectComposer(r, rt); this.comp.addPass(new RenderPass(s, this.cam));
     this.comp.addPass(this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.55, 1.0)); this.comp.addPass(new OutputPass());
-    this.comp.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } },
+    this.comp.addPass(this.finish = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uRetro: { value: 0 }, uPal: { value: PALETTE } },
       vertexShader: 'varying vec2 vU; void main(){ vU=uv; gl_Position=vec4(position.xy,0.,1.); }',
-      fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vU; void main(){ vec3 c=texture2D(tDiffuse,vU).rgb; float l=dot(c,vec3(.3,.59,.11));
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float uRetro; uniform vec3 uPal[${PALETTE.length}]; varying vec2 vU;
+        float bayer(ivec2 p){ int x=p.x&3,y=p.y&3,q=x^y; return (float(((q&1)<<3)|((y&1)<<2)|((q&2))|((y&2)>>1))+.5)/16.-.5; }
+        void main(){ vec3 c=texture2D(tDiffuse,vU).rgb;
+        if(uRetro>.5){ c=clamp(mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.15),0.,1.)+bayer(ivec2(gl_FragCoord.xy))*.075; float best=9.; vec3 o=c;
+          for(int i=0;i<${PALETTE.length};i++){ vec3 e=c-uPal[i]; float d=dot(e*e,vec3(.3,.5,.2)); if(d<best){ best=d; o=uPal[i]; } } gl_FragColor=vec4(o,1.); return; }
+        float l=dot(c,vec3(.3,.59,.11));
         c=mix(vec3(l),c,1.12); c=mix(c,c*c*(3.-2.*c),.22); c+=mix(vec3(-.006,.004,.014),vec3(.014,.005,-.01),l); vec2 q=vU-.5; c*=1.-dot(q,q)*.5;
         c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5)-.5)/255.; gl_FragColor=vec4(c,1.); }` }));
     r.shadowMap.autoUpdate = false; this.q = 2; this.ft = 0; this.fn = 0; this.tick = 0;
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
-    const w = innerWidth || 1, h = innerHeight || 1, pr = Math.min(devicePixelRatio, [0.7, 1, 1.35, 1.75][this.q]);
-    this.terrain.grass.geometry.instanceCount = [9000, 18000, 30000, 42000][this.q]; const ms = this.q > 1 ? 4 : this.q ? 2 : 0;
+    const w = innerWidth || 1, h = innerHeight || 1, base = this.fov = w < h ? 52 : 38;
+    const pr = this.retro ? 1 / Math.max(2, Math.round(h / 400)) : Math.min(devicePixelRatio, [0.7, 1, 1.35, 1.75][this.q]);
+    this.terrain.grass.geometry.instanceCount = [9000, 18000, 30000, 42000][this.q]; const ms = this.retro ? 0 : this.q > 1 ? 4 : this.q ? 2 : 0;
     for (const t of [this.comp.renderTarget1, this.comp.renderTarget2]) if (t.samples !== ms) { t.samples = ms; t.dispose(); }
     this.r.setPixelRatio(pr); this.r.setSize(w, h); this.comp.setPixelRatio(pr); this.comp.setSize(w, h);
-    this.cam.aspect = w / h; this.cam.fov = w < h ? 52 : 38; this.cam.updateProjectionMatrix(); this.px = h * pr / (2 * Math.tan(this.cam.fov * Math.PI / 360));
+    this.cam.aspect = w / h; this.cam.fov = this.retro ? LENS : base; this.cam.near = 0.5; this.cam.far = 700; this.cam.updateProjectionMatrix(); this.px = h * pr / (2 * tan(this.cam.fov));
+  }
+  /** Switch between the full 3D view and the 2.5D one. */
+  setRetro(on) {
+    if (on === !!this.retro) return;
+    this.retro = on; U.uRetro.value = this.finish.uniforms.uRetro.value = on ? 1 : 0;
+    this.bloom.enabled = !on; this.terrain.grass.visible = !on; this.scene.fog.near = on ? 1e6 : 70; this.scene.fog.far = on ? 2e6 : 300;
+    if (on) this.turn = Math.round((this.goal.yaw - QUARTER / 2) / QUARTER); else this.goal.pitch = 0.85;
+    this.r.domElement.style.imageRendering = on ? 'pixelated' : ''; this.terrain.dirty = this.replant = true; this.resize();
   }
   load(game, level = 0) {
     this.game = game; const b = this.biome = BIOMES[level % BIOMES.length];
@@ -77,22 +95,27 @@ export class Stage {
   }
   /** Step quality up or down to hold a smooth frame rate. */
   govern(dt) {
-    if (dt > 0.099 || document.hidden) return;
+    if (this.retro || dt > 0.099 || document.hidden) return;
     this.ft += dt; if (++this.fn < 50) return;
     const ms = this.ft / this.fn * 1000; this.ft = this.fn = 0; this.ms = ms;
     if (ms > 26 && this.q > 0) { this.q--; this.cool = 1e9; this.resize(); } else if (ms < 18 && this.q < 3 && !this.cool) { this.q++; this.resize(); }
   }
-  y(x, z) { return surface(this.terrain.rh, x, z); }
+  y(x, z) { return (this.retro ? facetSurface : surface)(this.terrain.rh, x, z); }
 
   // ---------- camera ----------
   moveCamera(dt) {
-    const v = this.view, g = this.goal; g.x = clamp(g.x, 2, N - 2); g.z = clamp(g.z, 2, N - 2); g.pitch = clamp(g.pitch, 0.3, 1.45); g.dist = clamp(g.dist, 10, 82);
+    const v = this.view, g = this.goal, iso = this.retro; if (iso) { g.pitch = ISO; g.yaw = (this.turn + 0.5) * QUARTER; } g.x = clamp(g.x, 2, N - 2); g.z = clamp(g.z, 2, N - 2); g.pitch = clamp(g.pitch, 0.3, 1.45); g.dist = clamp(g.dist, 10, 82);
     const k = 1 - Math.exp(-dt * 9); for (const n in g) v[n] += (g[n] - v[n]) * k;
     this.eyeY += (Math.max(0.3, this.y(v.x, v.z)) - this.eyeY) * (1 - Math.exp(-dt * 3));
-    const c = Math.cos(v.pitch) * v.dist, t = performance.now() / 1000, q = this.shake = still ? 0 : this.shake * Math.exp(-dt * 3.2);
-    this.cam.position.set(v.x + Math.sin(v.yaw) * c + Math.sin(t * 61) * q, this.eyeY + Math.sin(v.pitch) * v.dist + Math.sin(t * 73) * q, v.z + Math.cos(v.yaw) * c);
+    const far = iso ? v.dist * tan(this.fov) / tan(LENS) : v.dist, c = Math.cos(v.pitch) * far, t = performance.now() / 1000, q = this.shake = still ? 0 : this.shake * Math.exp(-dt * 3.2);
+    this.cam.position.set(v.x + Math.sin(v.yaw) * c + Math.sin(t * 61) * q, this.eyeY + Math.sin(v.pitch) * far + Math.sin(t * 73) * q, v.z + Math.cos(v.yaw) * c);
     this.cam.position.y = Math.max(this.cam.position.y, this.y(this.cam.position.x, this.cam.position.z) + 1.5);
     this.cam.lookAt(v.x, this.eyeY, v.z); this.cam.updateMatrixWorld();
+    if (iso) {                                        // move in whole pixels so the picture does not shimmer
+      this.cam.near = Math.max(1, far - 160); this.cam.far = far + 200; this.cam.updateProjectionMatrix();
+      const u = far / this.px, p = this.cam.position, R = new THREE.Vector3().setFromMatrixColumn(this.cam.matrixWorld, 0), T = new THREE.Vector3().setFromMatrixColumn(this.cam.matrixWorld, 1);
+      const r = p.dot(R), s = p.dot(T); p.addScaledVector(R, Math.round(r / u) * u - r).addScaledVector(T, Math.round(s / u) * u - s); this.cam.updateMatrixWorld();
+    }
   }
   /** March a screen ray onto whichever is higher, land or sea. */
   pick(sx, sy) {
@@ -168,7 +191,7 @@ export class Stage {
     for (const w of this.game.walkers) {
       const i = n[w.f]; if (i >= FOLK) continue; n[w.f]++;
       let y = this.y(w.x, w.z), spin = w.dir; w.vd = (w.vd ?? w.dir) + Math.atan2(Math.sin(w.dir - (w.vd ?? w.dir)), Math.cos(w.dir - (w.vd ?? w.dir))) * Math.min(1, dt * 9 + 0.02);
-      const ph = t * 9 + w.id, s = 1.15 * (0.85 + Math.min(1.1, Math.sqrt(w.str) * 0.085));
+      const ph = t * 9 + w.id, s = 1.15 * (0.85 + Math.min(1.1, Math.sqrt(w.str) * 0.085)) * (this.retro ? 1.5 : 1);
       if (w.fly > 0) { y += Math.sin(w.fly / w.flyT * Math.PI) * 3.2; spin = t * 12; D.rotation.set(t * 7, spin, 0); }
       else D.rotation.set(w.fight > 0 ? Math.max(0, Math.sin(ph * 1.6)) * 0.5 : 0, w.vd, w.moving ? Math.sin(ph) * 0.1 : 0);
       y = Math.max(y, this.game.sea * LH - 0.18);
